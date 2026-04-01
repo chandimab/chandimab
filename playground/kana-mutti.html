@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kana Mutti 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Bungee+Shade&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a1a0a;overflow:hidden;font-family:'Bungee',cursive;user-select:none}
+#c{display:block;width:100vw;height:100vh}
+#ui{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10}
+#hud{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:24px;align-items:center;pointer-events:none}
+.hud-box{background:rgba(0,0,0,0.65);border:2px solid #d4a017;border-radius:10px;padding:6px 18px;text-align:center}
+.hud-label{font-size:10px;color:#d4a017;letter-spacing:2px;text-transform:uppercase}
+.hud-val{font-size:28px;color:#fff;line-height:1.1}
+#lives{display:flex;gap:6px;align-items:center}
+.heart{font-size:22px}
+#timer-bar-wrap{position:absolute;bottom:0;left:0;width:100%;height:6px;background:rgba(0,0,0,0.4)}
+#timer-bar{height:100%;width:100%;background:#2ecc40;transition:background 0.3s;transform-origin:left}
+#hurry{position:absolute;top:50%;left:50%;transform:translate(-50%,-60%);font-family:'Bungee Shade',cursive;font-size:72px;color:#ff4136;text-shadow:0 0 30px #ff4136;opacity:0;pointer-events:none;transition:opacity 0.3s}
+#combo-pop{position:absolute;top:35%;left:50%;transform:translateX(-50%);font-size:48px;color:#ffd700;text-shadow:0 0 20px #ffd700;opacity:0;pointer-events:none;transition:opacity 0.2s;white-space:nowrap}
+/* OVERLAY */
+#overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(5,20,5,0.92);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100;pointer-events:all;backdrop-filter:blur(4px)}
+#overlay h1{font-family:'Bungee Shade',cursive;font-size:clamp(40px,8vw,80px);color:#d4a017;text-shadow:0 4px 20px rgba(212,160,23,0.5);margin-bottom:8px;text-align:center}
+#overlay p.sub{color:#a0c060;font-size:14px;letter-spacing:3px;margin-bottom:36px;text-align:center}
+.btn{background:linear-gradient(135deg,#b8860b,#d4a017,#b8860b);color:#0a1a0a;border:none;padding:14px 40px;font-family:'Bungee',cursive;font-size:20px;border-radius:8px;cursor:pointer;margin:8px;transition:transform 0.15s,box-shadow 0.15s;box-shadow:0 4px 20px rgba(212,160,23,0.4);pointer-events:all}
+.btn:hover{transform:scale(1.06);box-shadow:0 6px 30px rgba(212,160,23,0.6)}
+.btn.secondary{background:linear-gradient(135deg,#1a4a1a,#2a6a2a);color:#a0ff60;box-shadow:0 4px 20px rgba(40,200,40,0.3)}
+.mode-title{color:#d4a017;font-size:13px;letter-spacing:3px;margin:16px 0 6px;text-align:center}
+#game-over-score{font-size:80px;color:#ffd700;text-shadow:0 0 30px #ffd700;margin:10px 0}
+#instructions{color:#607060;font-size:12px;letter-spacing:1px;margin-top:20px;text-align:center;line-height:1.8}
+.tag{display:inline-block;background:rgba(212,160,23,0.15);border:1px solid rgba(212,160,23,0.4);border-radius:4px;padding:2px 8px;margin:2px;font-size:11px;color:#d4a017}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div id="hud" style="display:none">
+    <div class="hud-box"><div class="hud-label">Score</div><div class="hud-val" id="score-disp">0</div></div>
+    <div class="hud-box"><div class="hud-label">Combo</div><div class="hud-val" id="combo-disp">x1</div></div>
+    <div id="lives"></div>
+    <div class="hud-box" id="mode-box"><div class="hud-label">Time</div><div class="hud-val" id="time-disp">30</div></div>
+  </div>
+  <div id="timer-bar-wrap"><div id="timer-bar"></div></div>
+  <div id="hurry">HURRY!</div>
+  <div id="combo-pop"></div>
+</div>
+<div id="overlay">
+  <h1>KANA MUTTI</h1>
+  <p class="sub">ශ්‍රී ලංකා අලුත් අවුරුද්ද · Sri Lanka New Year</p>
+  <p class="mode-title">SELECT MODE</p>
+  <button class="btn" onclick="startGame('sprint')">⚡ 30s Sprint</button>
+  <button class="btn secondary" onclick="startGame('survival')">♾ Unlimited Survival</button>
+  <p id="instructions">
+    <span class="tag">HOLD LEFT/RIGHT</span> to aim &nbsp; <span class="tag">RELEASE</span> to swing<br>
+    Smash clay pots before time runs out!<br>
+    Miss for 15s → lose a life
+  </p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── AUDIO ENGINE ──────────────────────────────────────────────────────────
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+function resumeAC(){if(AC.state==='suspended')AC.resume()}
+function playWhoosh(){
+  resumeAC();
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type='sawtooth';o.frequency.setValueAtTime(600,AC.currentTime);
+  o.frequency.exponentialRampToValueAtTime(80,AC.currentTime+0.25);
+  g.gain.setValueAtTime(0.18,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+0.28);
+  o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+0.3);
+}
+function playSmash(){
+  resumeAC();
+  const buf=AC.createBuffer(1,AC.sampleRate*0.4,AC.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(AC.sampleRate*0.08));
+  const src=AC.createBufferSource(),g=AC.createGain(),f=AC.createBiquadFilter();
+  f.type='bandpass';f.frequency.value=1200;f.Q.value=0.8;
+  src.buffer=buf;g.gain.setValueAtTime(0.9,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+0.35);
+  src.connect(f);f.connect(g);g.connect(AC.destination);src.start();
+}
+function playCrowd(){
+  resumeAC();
+  for(let i=0;i<6;i++){
+    const o=AC.createOscillator(),g=AC.createGain();
+    o.type='sine';o.frequency.value=300+Math.random()*400;
+    g.gain.setValueAtTime(0,AC.currentTime+i*0.03);
+    g.gain.linearRampToValueAtTime(0.08,AC.currentTime+i*0.03+0.05);
+    g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+i*0.03+0.3);
+    o.connect(g);g.connect(AC.destination);o.start(AC.currentTime+i*0.03);o.stop(AC.currentTime+i*0.03+0.35);
+  }
+  const buf=AC.createBuffer(1,AC.sampleRate*0.5,AC.sampleRate);
+  const d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const src=AC.createBufferSource(),g2=AC.createGain(),f=AC.createBiquadFilter();
+  f.type='bandpass';f.frequency.value=800;f.Q.value=0.5;
+  src.buffer=buf;g2.gain.setValueAtTime(0.15,AC.currentTime);g2.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+0.5);
+  src.connect(f);f.connect(g2);g2.connect(AC.destination);src.start();
+}
+
+// ─── THREE.JS SETUP ────────────────────────────────────────────────────────
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,20,50);
+
+const camera=new THREE.PerspectiveCamera(55,window.innerWidth/window.innerHeight,0.1,100);
+camera.position.set(0,10,5);camera.lookAt(0,0,0);
+
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+// ─── LIGHTING ──────────────────────────────────────────────────────────────
+const sun=new THREE.DirectionalLight(0xfff8e1,1.4);
+sun.position.set(8,14,6);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.near=0.5;sun.shadow.camera.far=50;
+sun.shadow.camera.left=-15;sun.shadow.camera.right=15;sun.shadow.camera.top=15;sun.shadow.camera.bottom=-15;
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0xc8e6c9,0.55));
+const fill=new THREE.DirectionalLight(0xb3e5fc,0.3);fill.position.set(-5,5,-3);scene.add(fill);
+
+// ─── GROUND ────────────────────────────────────────────────────────────────
+const gndGeo=new THREE.PlaneGeometry(40,40,20,20);
+const gndMat=new THREE.MeshLambertMaterial({color:0x1b5e20});
+const ground=new THREE.Mesh(gndGeo,gndMat);
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+// Field boundary circle
+const circGeo=new THREE.RingGeometry(5.8,6.2,64);
+const circMat=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,opacity:0.3,transparent:true});
+const circMesh=new THREE.Mesh(circGeo,circMat);circMesh.rotation.x=-Math.PI/2;circMesh.position.y=0.01;scene.add(circMesh);
+
+// ─── GRASS SYSTEM ─────────────────────────────────────────────────────────
+const grassBlades=[];
+const grassMat=new THREE.MeshBasicMaterial({color:0x2e7d32,side:THREE.DoubleSide});
+for(let i=0;i<400;i++){
+  const geo=new THREE.PlaneGeometry(0.06+Math.random()*0.04,0.25+Math.random()*0.2);
+  const blade=new THREE.Mesh(geo,grassMat);
+  const angle=Math.random()*Math.PI*2,r=2+Math.random()*18;
+  blade.position.set(Math.cos(angle)*r,0.12,Math.sin(angle)*r);
+  blade.rotation.y=Math.random()*Math.PI;
+  blade.userData.phase=Math.random()*Math.PI*2;
+  blade.userData.speed=0.8+Math.random()*0.6;
+  scene.add(blade);grassBlades.push(blade);
+}
+
+// ─── BIRD PARTICLES ───────────────────────────────────────────────────────
+const birds=[];
+const birdMat=new THREE.MeshBasicMaterial({color:0x111111});
+function spawnBird(){
+  const geo=new THREE.PlaneGeometry(0.4,0.15);
+  const b=new THREE.Mesh(geo,birdMat);
+  b.position.set(-25,4+Math.random()*4,-8+Math.random()*8);
+  b.userData.vel=new THREE.Vector3(2+Math.random()*1.5,0,0);
+  b.userData.flapPhase=Math.random()*Math.PI*2;
+  scene.add(b);birds.push(b);
+}
+let nextBirdSpawn=3000;
+
+// ─── PLAYER — Cartoon Dog in a Sarong ─────────────────────────────────────
+const playerGroup=new THREE.Group();scene.add(playerGroup);
+const DOG_FUR=0xe8a838;    // golden-orange fur
+const DOG_LIGHT=0xf5cc88;  // lighter muzzle/belly
+const DOG_DARK=0xc07820;   // darker snout/ears
+const DOG_NOSE=0x220e00;
+const DOG_EYE=0x111111;
+
+function dogMat(c){return new THREE.MeshLambertMaterial({color:c});}
+
+// ── Body (torso) ──
+const torsoGeo=new THREE.SphereGeometry(0.34,16,12);
+const torso=new THREE.Mesh(torsoGeo,dogMat(DOG_FUR));
+torso.scale.set(1,1.1,0.95);torso.position.set(0,0.08,0);torso.castShadow=true;
+playerGroup.add(torso);
+
+// ── Sarong (wrapped around lower body) ──
+const sarongGeo=new THREE.CylinderGeometry(0.36,0.42,0.46,18);
+const sarongMesh=new THREE.Mesh(sarongGeo,dogMat(0xffffff));
+sarongMesh.position.set(0,-0.2,0);playerGroup.add(sarongMesh);
+// red & gold stripes
+const sGeo=new THREE.CylinderGeometry(0.365,0.425,0.09,18);
+[[0xcc1111,-0.32],[0xd4a017,-0.22],[0xcc1111,-0.12]].forEach(([c,y])=>{
+  const s=new THREE.Mesh(sGeo,dogMat(c));s.position.set(0,y,0);playerGroup.add(s);
+});
+
+// ── Neck ──
+const neckGeo=new THREE.CylinderGeometry(0.17,0.2,0.2,12);
+const neck=new THREE.Mesh(neckGeo,dogMat(DOG_FUR));
+neck.position.set(0,0.38,0);playerGroup.add(neck);
+
+// ── Head — big round dog head ──
+const headGeo=new THREE.SphereGeometry(0.4,20,16);
+const head=new THREE.Mesh(headGeo,dogMat(DOG_FUR));
+head.scale.set(1,0.95,1);head.position.set(0,0.75,0);head.castShadow=true;
+playerGroup.add(head);
+
+// ── Muzzle — pushed-forward snout ──
+const muzzleGeo=new THREE.SphereGeometry(0.22,14,10);
+const muzzle=new THREE.Mesh(muzzleGeo,dogMat(DOG_LIGHT));
+muzzle.scale.set(1,0.7,0.85);muzzle.position.set(0,0.67,0.34);
+playerGroup.add(muzzle);
+
+// ── Nose (big black bean) ──
+const noseGeo=new THREE.SphereGeometry(0.095,10,8);
+const noseMesh=new THREE.Mesh(noseGeo,dogMat(DOG_NOSE));
+noseMesh.scale.set(1,0.7,0.8);noseMesh.position.set(0,0.72,0.52);
+playerGroup.add(noseMesh);
+
+// ── Eyes — big cartoon eyes ──
+[-0.16,0.16].forEach(ex=>{
+  // white sclera
+  const ew=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,10),dogMat(0xffffff));
+  ew.scale.set(1,1.05,0.6);ew.position.set(ex,0.82,0.34);playerGroup.add(ew);
+  // pupil
+  const ep=new THREE.Mesh(new THREE.SphereGeometry(0.065,10,8),dogMat(DOG_EYE));
+  ep.position.set(ex,0.82,0.4);playerGroup.add(ep);
+  // shine dot
+  const es=new THREE.Mesh(new THREE.SphereGeometry(0.026,6,5),dogMat(0xffffff));
+  es.position.set(ex+0.025,0.845,0.445);playerGroup.add(es);
+});
+
+// ── Eyebrows — expressive thick arcs ──
+[-0.16,0.16].forEach((bx,i)=>{
+  const brow=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.05,0.05),dogMat(DOG_DARK));
+  brow.position.set(bx,0.93,0.28);brow.rotation.z=(i===0?1:-1)*0.3;
+  playerGroup.add(brow);
+});
+
+// ── Floppy ears — large flat spheroids hanging down ──
+[-1,1].forEach(side=>{
+  const earOuter=new THREE.Mesh(new THREE.SphereGeometry(0.22,12,10),dogMat(DOG_DARK));
+  earOuter.scale.set(0.5,1.05,0.38);
+  earOuter.position.set(side*0.42,0.72,-0.1);
+  playerGroup.add(earOuter);
+  // inner ear lighter patch
+  const earInner=new THREE.Mesh(new THREE.SphereGeometry(0.14,10,8),dogMat(0xd4804a));
+  earInner.scale.set(0.35,0.85,0.2);
+  earInner.position.set(side*0.42,0.7,-0.08);
+  playerGroup.add(earInner);
+});
+
+// ── Tongue — pink lolling out ──
+const tongueGeo=new THREE.SphereGeometry(0.1,10,8);
+const tongue=new THREE.Mesh(tongueGeo,dogMat(0xff6688));
+tongue.scale.set(0.8,0.55,0.6);tongue.position.set(0,0.59,0.5);
+playerGroup.add(tongue);
+
+// ── Tail — small curled nub at back ──
+const tailGeo=new THREE.TorusGeometry(0.12,0.045,8,12,Math.PI*1.2);
+const tail=new THREE.Mesh(tailGeo,dogMat(DOG_DARK));
+tail.position.set(0,0.18,-0.34);tail.rotation.x=0.6;tail.rotation.z=0.3;
+playerGroup.add(tail);
+
+// ── Arms / Paws reaching forward to grip stick ──
+const armMat2=dogMat(DOG_FUR);
+const armGeo2=new THREE.CylinderGeometry(0.075,0.09,0.38,10);
+[-0.2,0.2].forEach((ax,i)=>{
+  const arm=new THREE.Mesh(armGeo2,armMat2);
+  arm.position.set(ax,0.12,0.22);arm.rotation.set(0.55,0,(i===0?0.4:-0.4));
+  arm.castShadow=true;playerGroup.add(arm);
+  // Paw (rounded box)
+  const paw=new THREE.Mesh(new THREE.SphereGeometry(0.1,8,6),dogMat(DOG_LIGHT));
+  paw.scale.set(1.1,0.7,1.0);paw.position.set(ax*0.85,0.0,0.42);
+  playerGroup.add(paw);
+});
+
+// ── Shadow ──
+const shadowGeo=new THREE.CircleGeometry(0.46,20);
+const shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.18});
+const shadowMesh=new THREE.Mesh(shadowGeo,shadowMat);
+shadowMesh.rotation.x=-Math.PI/2;shadowMesh.position.set(0,0.005,0);playerGroup.add(shadowMesh);
+
+// ─── STICK PIVOT ──────────────────────────────────────────────────────────
+// stickPivot is a child of playerGroup so it moves with the character.
+// It sits at the right-hand fist position (y=0.0, slightly forward).
+// Its Y rotation controls the swing arc relative to the player facing.
+const stickPivot=new THREE.Group();
+stickPivot.position.set(0, 0.05, 0); // hand height in player-local space
+playerGroup.add(stickPivot);
+
+// Stick: tapered cylinder extending in +Z (forward) from the grip point
+const stickGeo=new THREE.CylinderGeometry(0.022,0.065,1.75,12);
+const stickMat=new THREE.MeshLambertMaterial({color:0x3e1f00});
+const stickMesh=new THREE.Mesh(stickGeo,stickMat);
+stickMesh.rotation.x=Math.PI/2;
+stickMesh.position.set(0,0,0.87); // centre of 1.75 stick = 0.875 out
+stickMesh.castShadow=true;
+stickPivot.add(stickMesh);
+
+// Grip wrap — darker band at handle end
+const gripGeo=new THREE.CylinderGeometry(0.052,0.052,0.22,10);
+const gripMat=new THREE.MeshLambertMaterial({color:0x8B4513});
+const gripMesh=new THREE.Mesh(gripGeo,gripMat);
+gripMesh.rotation.x=Math.PI/2;gripMesh.position.set(0,0,0.1);
+stickPivot.add(gripMesh);
+
+// Tip marker at end of stick in pivot-local space
+const tipMarker=new THREE.Object3D();
+tipMarker.position.set(0,0,1.78);
+stickPivot.add(tipMarker);
+
+// ─── POTS ─────────────────────────────────────────────────────────────────
+const pots=[];
+const potMats=[
+  new THREE.MeshLambertMaterial({color:0xb5651d}),
+  new THREE.MeshLambertMaterial({color:0xa0522d}),
+  new THREE.MeshLambertMaterial({color:0xcd853f}),
+];
+function spawnPot(){
+  const facingAngle=stickAngle;
+  const spread=(Math.random()*2-1)*Math.PI*0.7;
+  const angle=(facingAngle+Math.PI+spread);
+  const r=1.2+Math.random()*0.65;
+  const x=Math.cos(angle)*r, z=Math.sin(angle)*r;
+  // Reject if too close to any existing alive pot (min 0.9 units apart)
+  for(const p of pots){
+    if(!p.userData.alive)continue;
+    const dx=p.position.x-x, dz=p.position.z-z;
+    if(Math.sqrt(dx*dx+dz*dz)<0.9)return;
+  }
+  const isWater=Math.random()<0.05; // 5% chance - rare surprise
+  const geo=new THREE.SphereGeometry(0.4+Math.random()*0.15,14,10);
+  const color=potMats[Math.floor(Math.random()*potMats.length)].color;
+  const mat=new THREE.MeshLambertMaterial({color});
+  const pot=new THREE.Mesh(geo,mat);
+  pot.position.set(x,0.5,z);
+  pot.castShadow=true;pot.receiveShadow=true;
+  pot.userData.alive=true;
+  pot.userData.isWater=isWater;
+  pot.userData.bob=Math.random()*Math.PI*2;
+  pot.userData.bobSpeed=1.5+Math.random();
+  pot.userData.timeLeft=2.5+Math.random()*1.0;
+  pot.userData.baseX=x;
+  pot.userData.baseZ=z;
+  scene.add(pot);pots.push(pot);
+  const bGeo=new THREE.CylinderGeometry(0.28,0.2,0.08,12);
+  const bMesh=new THREE.Mesh(bGeo,new THREE.MeshLambertMaterial({color:0x6b3c11}));
+  bMesh.position.set(x,0.04,z);
+  scene.add(bMesh);pot.userData.base=bMesh;
+}
+
+// ─── SHARDS ───────────────────────────────────────────────────────────────
+const shards=[];
+function breakPot(pot){
+  const pos=pot.position.clone();
+  const isWater=pot.userData.isWater;
+  scene.remove(pot);
+  if(pot.userData.base)scene.remove(pot.userData.base);
+  if(pot.userData.ring)scene.remove(pot.userData.ring);
+  pot.userData.alive=false;
+  const shardCount=isWater?24:16;
+  for(let i=0;i<shardCount;i++){
+    const g=new THREE.BoxGeometry(0.07+Math.random()*0.11,0.07+Math.random()*0.11,0.07+Math.random()*0.11);
+    let shardColor;
+    if(isWater){
+      // Mix blue water droplets with clay shards
+      shardColor=i<shardCount*0.6
+        ?new THREE.Color().setHSL(0.57+Math.random()*0.07,0.9,0.45+Math.random()*0.2)
+        :new THREE.Color().setHSL(0.06+Math.random()*0.04,0.7,0.4+Math.random()*0.2);
+    } else {
+      shardColor=new THREE.Color().setHSL(0.06+Math.random()*0.04,0.7,0.4+Math.random()*0.2);
+    }
+    const m=new THREE.MeshLambertMaterial({color:shardColor});
+    const s=new THREE.Mesh(g,m);
+    s.position.copy(pos);s.position.y+=Math.random()*0.4;
+    const speed=isWater?8:6;
+    s.userData.vel=new THREE.Vector3((Math.random()-0.5)*speed,(Math.random()*6+2),(Math.random()-0.5)*speed);
+    s.userData.rot=new THREE.Vector3(Math.random()*10-5,Math.random()*10-5,Math.random()*10-5);
+    s.userData.life=1.0;s.userData.fadeSpeed=isWater?0.7:0.5;
+    scene.add(s);shards.push(s);
+  }
+  // Water splash ring expanding on ground
+  if(isWater){
+    const splashGeo=new THREE.RingGeometry(0.05,0.15,32);
+    const splashMat=new THREE.MeshBasicMaterial({color:0x44aadd,side:THREE.DoubleSide,transparent:true,opacity:0.85});
+    const splash=new THREE.Mesh(splashGeo,splashMat);
+    splash.rotation.x=-Math.PI/2;splash.position.set(pos.x,0.02,pos.z);
+    splash.userData.life=1.0;splash.userData.isWaterSplash=true;
+    scene.add(splash);shards.push(splash);
+  }
+  return isWater;
+}
+
+// ─── GAME STATE ────────────────────────────────────────────────────────────
+let gameMode='sprint';
+let score=0,combo=1,lives=3,gameActive=false;
+let sprintTime=30,potTimer=15,lastPotBreak=0;
+let stickAngle=0,targetAngle=0;
+let isSwinging=false,swingPhase=0,swingBaseAngle=0,swingDir=1;
+let hitRegisteredThisSwing=false;
+let holding=null;
+let cameraShake=0;
+let nextPotSpawn=2000,potSpawnAccum=0;
+let potTimerActive=false;
+let gameElapsed=0; // seconds since game start, drives difficulty
+
+const scoreDisp=document.getElementById('score-disp');
+const comboDisp=document.getElementById('combo-disp');
+const timeDisp=document.getElementById('time-disp');
+const livesDisp=document.getElementById('lives');
+const hurryEl=document.getElementById('hurry');
+const comboPop=document.getElementById('combo-pop');
+const timerBar=document.getElementById('timer-bar');
+const overlay=document.getElementById('overlay');
+const hud=document.getElementById('hud');
+
+function updateLives(){
+  livesDisp.innerHTML='<div class="hud-box" style="display:flex;gap:4px;align-items:center">'+
+    Array(3).fill(0).map((_,i)=>`<span class="heart" style="opacity:${i<lives?1:0.2}">🫙</span>`).join('')+
+  '</div>';
+}
+function showCombo(val){
+  const msg=typeof val==='string'?val:`COMBO x${val}!`;
+  comboPop.textContent=msg;comboPop.style.opacity='1';
+  clearTimeout(comboPop._t);
+  comboPop._t=setTimeout(()=>comboPop.style.opacity='0',1200);
+}
+
+function startGame(mode){
+  gameMode=mode;score=0;combo=1;lives=3;
+  isSwinging=false;swingPhase=0;swingBaseAngle=0;swingDir=1;hitRegisteredThisSwing=false;
+  holding=null;stickAngle=0;targetAngle=0;
+  stickPivot.rotation.set(0,0,0);stickPivot.position.set(0,0.35,0);
+  potSpawnAccum=0;nextPotSpawn=1500;
+  sprintTime=30;potTimer=15;lastPotBreak=0;cameraShake=0;
+  potTimerActive=false;
+  gameElapsed=0;
+  hurryEl.style.opacity='0';
+  // clear existing pots & shards
+  [...pots].forEach(p=>{
+    scene.remove(p);
+    if(p.userData.base)scene.remove(p.userData.base);
+    if(p.userData.ring)scene.remove(p.userData.ring);
+  });
+  pots.length=0;
+  shards.forEach(s=>scene.remove(s));shards.length=0;
+  birds.forEach(b=>scene.remove(b));birds.length=0;
+  overlay.style.display='none';
+  hud.style.display='flex';
+  gameActive=true;
+  updateLives();
+  scoreDisp.textContent='0';
+  comboDisp.textContent='x1';
+  if(mode==='survival'){
+    document.getElementById('mode-box').querySelector('.hud-label').textContent='Lives';
+    document.getElementById('time-disp').textContent='3';
+  } else {
+    document.getElementById('mode-box').querySelector('.hud-label').textContent='Time';
+  }
+  spawnPot();spawnPot();
+  resumeAC();
+}
+
+function gameOver(){
+  gameActive=false;
+  hud.style.display='none';
+  overlay.style.display='flex';
+  overlay.innerHTML=`
+    <h1>GAME OVER</h1>
+    <p class="sub">FINAL SCORE</p>
+    <div id="game-over-score">${score}</div>
+    <p class="mode-title" style="color:#a0c060;margin-top:8px">${gameMode==='sprint'?'30s Sprint':'Survival'}</p>
+    <button class="btn" onclick="startGame('${gameMode}')">PLAY AGAIN</button>
+    <button class="btn secondary" onclick="showMenu()">MAIN MENU</button>
+  `;
+}
+function showMenu(){
+  overlay.innerHTML=`
+    <h1>KANA MUTTI</h1>
+    <p class="sub">ශ්‍රී ලංකා අලුත් අවුරුද්ද · Sri Lanka New Year</p>
+    <p class="mode-title">SELECT MODE</p>
+    <button class="btn" onclick="startGame('sprint')">⚡ 30s Sprint</button>
+    <button class="btn secondary" onclick="startGame('survival')">♾ Unlimited Survival</button>
+    <p id="instructions">
+      <span class="tag">HOLD LEFT/RIGHT</span> to aim &nbsp; <span class="tag">RELEASE</span> to swing<br>
+      Smash clay pots before time runs out!<br>
+      Miss for 15s → lose a life
+    </p>
+  `;
+  overlay.style.display='flex';
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────
+function getHalf(x){return x<window.innerWidth/2?'left':'right'}
+canvas.addEventListener('mousedown',e=>{if(!gameActive)return;resumeAC();holding=getHalf(e.clientX)});
+canvas.addEventListener('mouseup',e=>{if(!gameActive||!holding)return;triggerSwing();holding=null});
+canvas.addEventListener('mousemove',e=>{if(!gameActive||!holding)return;holding=getHalf(e.clientX)});
+canvas.addEventListener('touchstart',e=>{if(!gameActive)return;resumeAC();e.preventDefault();holding=getHalf(e.touches[0].clientX)},{passive:false});
+canvas.addEventListener('touchend',e=>{if(!gameActive||!holding)return;e.preventDefault();triggerSwing();holding=null},{passive:false});
+canvas.addEventListener('touchmove',e=>{if(!gameActive||!holding)return;e.preventDefault();holding=getHalf(e.touches[0].clientX)},{passive:false});
+
+function triggerSwing(){
+  if(isSwinging)return;
+  isSwinging=true;swingPhase=0;hitRegisteredThisSwing=false;
+  swingDir=(holding==='left')?1:-1;
+  playWhoosh();
+}
+
+// ─── MAIN LOOP ────────────────────────────────────────────────────────────
+const clock=new THREE.Clock();
+let lastTime=0;
+
+function animate(time){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),0.05);
+  const t=time/1000;
+  if(!gameActive){renderer.render(scene,camera);return;}
+
+  // — Aiming rotation (only when not swinging) —
+  if(!isSwinging){
+    if(holding==='left')targetAngle+=dt*2.8;
+    if(holding==='right')targetAngle-=dt*2.8;
+    stickAngle+=(targetAngle-stickAngle)*0.2;
+  }
+
+  // — Swing animation: sweeps stick horizontally in an arc —
+  if(isSwinging){
+    swingPhase+=dt*9;
+    const arcAngle=Math.sin(swingPhase)*swingDir*1.1;
+    // stickPivot rotates locally relative to player for the swing arc
+    stickPivot.rotation.y=arcAngle;
+
+    // Dip slightly at mid-swing
+    const dip=Math.sin(swingPhase)*0.12;
+    stickPivot.position.y=0.05-dip;
+
+    if(swingPhase>0.3&&swingPhase<Math.PI*0.8){
+      checkCollision();
+    }
+
+    if(swingPhase>=Math.PI){
+      isSwinging=false;swingPhase=0;
+      stickPivot.rotation.y=0;
+      stickPivot.position.y=0.05;
+      targetAngle=stickAngle;
+      if(!hitRegisteredThisSwing){combo=1;comboDisp.textContent='x1';}
+    }
+  } else {
+    stickPivot.rotation.y=0; // resting: stick points forward with player
+  }
+
+  // playerGroup owns the world-facing angle; stickPivot inherits it as child
+  playerGroup.rotation.y=stickAngle;
+  stickPivot.updateMatrixWorld(true);
+
+  // — Player idle bounce & swing lean —
+  const bounceY=Math.sin(t*3.5)*0.04;
+  const wobble=isSwinging?Math.sin(swingPhase*2)*0.08:Math.sin(t*2.2)*0.015;
+  playerGroup.position.y=bounceY;
+  playerGroup.rotation.z=wobble;
+  // Squash & stretch on bounce
+  const squash=1+Math.sin(t*3.5)*0.03;
+  playerGroup.scale.set(1/squash,squash,1/squash);
+
+  // — Grass sway —
+  grassBlades.forEach(b=>{
+    b.rotation.z=Math.sin(t*b.userData.speed+b.userData.phase)*0.18;
+  });
+
+  // — Pot bobbing + expiry + hurry warning —
+  let minTimeLeft=Infinity;
+  for(let i=pots.length-1;i>=0;i--){
+    const p=pots[i];
+    if(!p.userData.alive)continue;
+    p.userData.timeLeft-=dt;
+    if(p.userData.timeLeft<minTimeLeft)minTimeLeft=p.userData.timeLeft;
+    p.position.y=0.5+Math.sin(t*p.userData.bobSpeed+p.userData.bob)*0.06;
+    // Urgency: pots shake/pulse when almost expired
+    if(p.userData.timeLeft<1.0){
+      p.position.x=p.userData.baseX+(Math.random()-0.5)*0.04;
+      p.position.z=p.userData.baseZ+(Math.random()-0.5)*0.04;
+    }
+    // Fade out in last 0.6 seconds
+    const fadeStart=0.6;
+    if(p.userData.timeLeft<fadeStart){
+      const alpha=Math.max(0,p.userData.timeLeft/fadeStart);
+      p.material.transparent=true;p.material.opacity=alpha;
+      if(p.userData.base){p.userData.base.material.transparent=true;p.userData.base.material.opacity=alpha;}
+    }
+    if(p.userData.timeLeft<=0){
+      scene.remove(p);if(p.userData.base)scene.remove(p.userData.base);
+      p.userData.alive=false;
+      pots.splice(i,1);
+      lives--;updateLives();
+      combo=1;comboDisp.textContent='x1';
+      if(lives<=0){gameOver();return;}
+    }
+  }
+  // Hurry display: show countdown when any pot has <1.5s left
+  if(minTimeLeft<1.5&&minTimeLeft!==Infinity){
+    hurryEl.textContent='HURRY! '+Math.ceil(minTimeLeft)+'s';
+    hurryEl.style.opacity='1';
+    hurryEl.style.transform=`translate(-50%,-60%) scale(${1+Math.sin(t*12)*0.06})`;
+  } else {
+    hurryEl.style.opacity='0';
+    hurryEl.style.transform='translate(-50%,-60%) scale(1)';
+  }
+
+  // — Shards physics —
+  for(let i=shards.length-1;i>=0;i--){
+    const s=shards[i];
+    if(s.userData.isWaterSplash){
+      s.userData.life-=dt*1.8;
+      const scale=1+(1-s.userData.life)*4;
+      s.scale.set(scale,scale,scale);
+      s.material.opacity=s.userData.life*0.7;
+      if(s.userData.life<=0){scene.remove(s);shards.splice(i,1);}
+      continue;
+    }
+    s.userData.vel.y-=18*dt;
+    s.position.addScaledVector(s.userData.vel,dt);
+    s.rotation.x+=s.userData.rot.x*dt;
+    s.rotation.y+=s.userData.rot.y*dt;
+    s.rotation.z+=s.userData.rot.z*dt;
+    if(s.position.y<0){s.position.y=0;s.userData.vel.y*=-0.3;s.userData.vel.x*=0.85;s.userData.vel.z*=0.85;}
+    s.userData.life-=dt*(s.userData.fadeSpeed||0.5);
+    s.material.opacity=s.userData.life;s.material.transparent=true;
+    if(s.userData.life<=0){scene.remove(s);shards.splice(i,1);}
+  }
+
+  // — Birds —
+  nextBirdSpawn-=dt*1000;
+  if(nextBirdSpawn<=0){spawnBird();nextBirdSpawn=4000+Math.random()*6000;}
+  for(let i=birds.length-1;i>=0;i--){
+    const b=birds[i];
+    b.position.addScaledVector(b.userData.vel,dt);
+    b.userData.flapPhase+=dt*8;
+    b.scale.y=0.8+Math.sin(b.userData.flapPhase)*0.5;
+    if(b.position.x>30){scene.remove(b);birds.splice(i,1);}
+  }
+
+  gameElapsed+=dt;
+  // Difficulty: more pots and faster spawning over time
+  const difficulty=Math.min(gameElapsed/60,1); // 0→1 over 60 seconds
+  const maxPots=Math.floor(2+difficulty*6);     // 2 → 8 pots max
+  const spawnInterval=2500-difficulty*1500;     // 2500ms → 1000ms
+
+  // — Pot spawn —
+  potSpawnAccum+=dt*1000;
+  if(potSpawnAccum>=spawnInterval&&pots.filter(p=>p.userData.alive).length<maxPots){
+    spawnPot();potSpawnAccum=0;
+  }
+
+  // — Timer bar shows sprint time remaining (or full for survival) —
+  if(gameMode==='sprint'){
+    const pct=sprintTime/30;
+    timerBar.style.width=(pct*100)+'%';
+    timerBar.style.background=pct>0.5?'#2ecc40':pct>0.25?'#ffdc00':'#ff4136';
+  } else {
+    timerBar.style.width='100%';timerBar.style.background='#2ecc40';
+  }
+
+  // — Sprint timer —
+  if(gameMode==='sprint'){
+    sprintTime-=dt;
+    timeDisp.textContent=Math.max(0,Math.ceil(sprintTime));
+    if(sprintTime<=0){gameOver();return;}
+  } else {
+    timeDisp.textContent=lives;
+  }
+
+  // — Camera shake —
+  if(cameraShake>0){
+    cameraShake-=dt*5;
+    camera.position.x=(Math.random()-0.5)*cameraShake*0.3;
+    camera.position.z=5+(Math.random()-0.5)*cameraShake*0.3;
+    camera.position.y=10+(Math.random()-0.5)*cameraShake*0.2;
+    camera.lookAt(0,0,0);
+  } else {
+    camera.position.set(0,10,5);camera.lookAt(0,0,0);
+  }
+
+  renderer.render(scene,camera);
+}
+
+function checkCollision(){
+  if(!isSwinging)return;
+  // Sample multiple points along the stick in world space for robust hit detection
+  const tipW=new THREE.Vector3();
+  const midW=new THREE.Vector3();
+  const nearW=new THREE.Vector3();
+
+  // Tip at local z=1.82, mid at z=1.0, near at z=0.4 — all in stickPivot local space
+  const localTip=new THREE.Vector3(0,0,1.82);
+  const localMid=new THREE.Vector3(0,0,1.0);
+  const localNear=new THREE.Vector3(0,0,0.4);
+  stickPivot.localToWorld(tipW.copy(localTip));
+  stickPivot.localToWorld(midW.copy(localMid));
+  stickPivot.localToWorld(nearW.copy(localNear));
+
+  for(let i=pots.length-1;i>=0;i--){
+    const p=pots[i];
+    if(!p.userData.alive)continue;
+    const potR=p.geometry.parameters.radius||0.45;
+    const hitRadius=potR+0.3; // generous contact zone
+    const dTip=tipW.distanceTo(p.position);
+    const dMid=midW.distanceTo(p.position);
+    const dNear=nearW.distanceTo(p.position);
+    if(dTip<hitRadius||dMid<hitRadius||dNear<hitRadius){
+      const isWater=p.userData.isWater;
+      playSmash();playCrowd();
+      const wasWater=breakPot(p);
+      pots.splice(i,1);
+      const pts=isWater?(500*combo):(100*combo);
+      score+=pts;
+      combo++;
+      hitRegisteredThisSwing=true;
+      if(isWater)showCombo('💧 WATER POT! +'+pts);
+      else if(combo>1)showCombo(combo);
+      scoreDisp.textContent=score;
+      comboDisp.textContent='x'+combo;
+      cameraShake=isWater?2.0:1.2;
+    }
+  }
+}
+
+animate(0);
+</script>
+</body>
+</html>
